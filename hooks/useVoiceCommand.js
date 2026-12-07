@@ -1,15 +1,17 @@
 'use client';
 // ============================================
-// useVoiceCommand — browser speech capture + command execution.
+// useVoiceCommand — browser speech capture + command execution + Jarvis TTS.
 //
-// 1. Starts the Web Speech API (SpeechRecognition) set to hi-IN, which handles
-//    Hinglish reasonably well and needs no API key.
-// 2. Sends the transcript to /api/voice-command to be parsed into an action plan.
-// 3. Executes the plan against the existing taskService. Destructive actions
-//    (delete, bulk reorder, mass complete) are NOT run immediately — they are
-//    returned as a `pendingConfirm` object the UI shows before the user confirms.
+// 1. Starts the Web Speech API (SpeechRecognition) set to hi-IN for Hinglish.
+// 2. Sends the transcript to /api/voice-command (Gemini) for parsing.
+// 3. Executes action plans against taskService. Destructive actions require confirm.
+// 4. NEW: Jarvis speaks back using Web Speech Synthesis (FREE, no API needed).
+//    - Query responses are spoken aloud
+//    - Action confirmations are spoken aloud
+//    - Errors are spoken aloud
+// 5. NEW: "query" action type — Jarvis answers questions about tasks vocally.
 //
-// Returns a small state machine the UI can drive with one mic button.
+// Returns a small state machine the UI can drive with the mic button or Jarvis panel.
 // ============================================
 
 import { useState, useRef, useCallback } from 'react';
@@ -25,13 +27,65 @@ function needsConfirm(actions) {
   );
 }
 
+// ---- Jarvis TTS — speak text aloud using Web Speech Synthesis (FREE) ----
+function jarvisSpeak(text, onEnd) {
+  if (typeof window === 'undefined' || !window.speechSynthesis || !text) {
+    onEnd?.();
+    return;
+  }
+  // Cancel any ongoing speech
+  window.speechSynthesis.cancel();
+
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.lang = 'hi-IN'; // matches Hinglish input
+  utterance.rate = 1.05;    // slightly faster for assistant feel
+  utterance.pitch = 1.0;
+  utterance.volume = 1.0;
+
+  // Try to pick a good Hindi/English voice — prefer Google voices if available
+  const voices = window.speechSynthesis.getVoices();
+  const hindiVoice = voices.find(v => v.lang === 'hi-IN' && v.name.includes('Google'))
+    || voices.find(v => v.lang === 'hi-IN')
+    || voices.find(v => v.lang.startsWith('hi'))
+    || voices.find(v => v.lang === 'en-IN' && v.name.includes('Google'))
+    || voices.find(v => v.lang === 'en-IN');
+
+  if (hindiVoice) utterance.voice = hindiVoice;
+
+  utterance.onend = () => onEnd?.();
+  utterance.onerror = () => onEnd?.();
+
+  window.speechSynthesis.speak(utterance);
+}
+
 export function useVoiceCommand({ session, tasks, categories, clients, reload, showToast }) {
-  // status: 'idle' | 'listening' | 'processing' | 'confirming' | 'executing'
+  // status: 'idle' | 'listening' | 'processing' | 'confirming' | 'executing' | 'speaking'
   const [status, setStatus] = useState('idle');
   const [transcript, setTranscript] = useState('');
+  const [jarvisText, setJarvisText] = useState(''); // what Jarvis is saying/said
   const [pendingConfirm, setPendingConfirm] = useState(null); // { actions, speak, transcript }
   const [supported, setSupported] = useState(true);
+  const [chatHistory, setChatHistory] = useState([]); // { role: 'user'|'jarvis', text, time }
   const recognitionRef = useRef(null);
+
+  // Add entry to chat history (for Jarvis panel)
+  const addChat = useCallback((role, text) => {
+    setChatHistory(prev => [...prev, { role, text, time: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) }]);
+  }, []);
+
+  // Speak and then reset
+  const speakAndReset = useCallback((text) => {
+    setJarvisText(text);
+    setStatus('speaking');
+    addChat('jarvis', text);
+    jarvisSpeak(text, () => {
+      setTimeout(() => {
+        setStatus('idle');
+        setTranscript('');
+        setJarvisText('');
+      }, 500);
+    });
+  }, [addChat]);
 
   const resetSoon = useCallback(() => {
     setTimeout(() => {
@@ -118,6 +172,8 @@ export function useVoiceCommand({ session, tasks, categories, clients, reload, s
   const processTranscript = useCallback(
     async (text) => {
       setStatus('processing');
+      addChat('user', text);
+
       try {
         const res = await fetch('/api/voice-command', {
           method: 'POST',
@@ -137,37 +193,57 @@ export function useVoiceCommand({ session, tasks, categories, clients, reload, s
 
         if (data.error) {
           showToast?.(`🎙️ ${data.error}`);
-          resetSoon();
+          speakAndReset(data.error);
           return;
         }
 
         const actions = data.actions || [];
+
+        // Handle QUERY type — Jarvis speaks the answer, no task mutation
+        const queryAction = actions.find((a) => a.type === 'query');
+        if (queryAction) {
+          const answer = queryAction.answer || data.speak || 'Sir, kuch nahi mila.';
+          showToast?.(`🤖 ${answer}`);
+          speakAndReset(answer);
+          return;
+        }
+
         const clarify = actions.find((a) => a.type === 'clarify');
         if (clarify) {
-          showToast?.(`🎙️ ${clarify.message || 'Which task? Please try again.'}`);
-          resetSoon();
+          const msg = clarify.message || 'Which task? Please try again.';
+          showToast?.(`🎙️ ${msg}`);
+          speakAndReset(msg);
           return;
         }
 
         if (actions.length === 0) {
-          showToast?.('🎙️ No action found — please try again.');
-          resetSoon();
+          const msg = 'Koi action nahi mila — please dobara boliye.';
+          showToast?.(`🎙️ ${msg}`);
+          speakAndReset(msg);
           return;
         }
 
         if (needsConfirm(actions)) {
-          setPendingConfirm({ actions, speak: data.speak, transcript: text });
+          const confirmMsg = data.speak || 'Confirm karein — ye action destructive hai.';
+          setPendingConfirm({ actions, speak: confirmMsg, transcript: text });
           setStatus('confirming');
+          // Speak the confirmation prompt
+          jarvisSpeak(confirmMsg);
+          addChat('jarvis', confirmMsg);
         } else {
           await runActions(actions);
+          // Speak the success message
+          const doneMsg = data.speak || 'Done, sir.';
+          speakAndReset(doneMsg);
         }
       } catch (err) {
         console.error('Voice process error:', err);
-        showToast?.('❌ Voice parsing failed — please try again');
-        resetSoon();
+        const errMsg = 'Voice command fail ho gaya — dobara try karein.';
+        showToast?.(`❌ ${errMsg}`);
+        speakAndReset(errMsg);
       }
     },
-    [tasks, categories, clients, session, showToast, runActions, resetSoon]
+    [tasks, categories, clients, session, showToast, runActions, resetSoon, addChat, speakAndReset]
   );
 
   // ---- Start listening ----
@@ -244,14 +320,33 @@ export function useVoiceCommand({ session, tasks, categories, clients, reload, s
     if (pendingConfirm?.actions) runActions(pendingConfirm.actions);
   }, [pendingConfirm, runActions]);
 
+  // Stop Jarvis mid-speech
+  const stopSpeaking = useCallback(() => {
+    if (typeof window !== 'undefined' && window.speechSynthesis) {
+      window.speechSynthesis.cancel();
+    }
+    setStatus('idle');
+    setJarvisText('');
+  }, []);
+
+  // Clear chat history
+  const clearChat = useCallback(() => {
+    setChatHistory([]);
+  }, []);
+
   return {
     status,
     transcript,
+    jarvisText,
     supported,
     pendingConfirm,
+    chatHistory,
     startListening,
     stopListening,
+    stopSpeaking,
     confirmPending,
     cancelConfirm,
+    clearChat,
+    processTranscript,
   };
 }

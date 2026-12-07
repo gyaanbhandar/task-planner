@@ -9,7 +9,7 @@ import { getEffectivePlan } from '../../../services/entitlements';
 
 export async function POST(req) {
   const { tasks, userId } = await req.json();
-  const apiKey = process.env.CLAUDE_API_KEY;
+  const apiKey = process.env.GEMINI_API_KEY;
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -93,7 +93,7 @@ export async function POST(req) {
   // =================== CALL AI ===================
   if (!apiKey) {
     return Response.json({
-      plan: 'AI Planner is not configured yet. Please set the CLAUDE_API_KEY environment variable.',
+      plan: 'AI Planner is not configured yet. Please set the GEMINI_API_KEY environment variable.',
     });
   }
 
@@ -103,32 +103,30 @@ export async function POST(req) {
       .map((t) => `- ${t.title} (${t.priority || 'medium'} priority, ${t.time || 'no time'}, ${t.subcategory || 'General'})`)
       .join('\n');
 
-    const response = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
-      },
-      body: JSON.stringify({
-        model: 'claude-sonnet-4-20250514',
-        max_tokens: 1024,
-        messages: [
-          {
-            role: 'user',
-            content: `You are a smart daily planner AI. Analyze these pending tasks and create an optimized daily schedule. Consider priorities, deadlines, and logical task ordering.
+    const userPrompt = `You are a smart daily planner AI. Analyze these pending tasks and create an optimized daily schedule. Consider priorities, deadlines, and logical task ordering.
 
 Tasks:
 ${taskList}
 
-Provide a clear, structured schedule with time slots. Be practical and efficient. Always reply in English. Keep it concise.`,
+Provide a clear, structured schedule with time slots. Be practical and efficient. Always reply in English. Keep it concise.`;
+
+    const response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: userPrompt }] }],
+          generationConfig: {
+            temperature: 0.4,
+            maxOutputTokens: 1024,
           },
-        ],
-      }),
-    });
+        }),
+      }
+    );
 
     const data = await response.json();
-    const plan = data?.content?.[0]?.text || 'Could not generate plan. Please try again.';
+    const plan = data?.candidates?.[0]?.content?.parts?.[0]?.text || 'Could not generate plan. Please try again.';
 
     return Response.json({ plan });
   } catch (e) {

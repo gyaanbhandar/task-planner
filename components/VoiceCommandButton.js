@@ -39,19 +39,24 @@ function describeAction(a, tasks) {
 }
 
 export default function VoiceCommandButton({ voice, tasks, isMobile }) {
-  const { status, transcript, pendingConfirm, startListening, stopListening, confirmPending, cancelConfirm } = voice;
+  const { status, transcript, jarvisText, pendingConfirm, startListening, stopListening, stopSpeaking, confirmPending, cancelConfirm } = voice;
 
   const listening = status === 'listening';
   const processing = status === 'processing' || status === 'executing';
+  const speaking = status === 'speaking';
   const confirming = status === 'confirming' && pendingConfirm;
 
   return (
     <>
       {/* Floating mic button */}
       <button
-        onClick={listening ? stopListening : startListening}
+        onClick={() => {
+          if (speaking) { stopSpeaking?.(); return; }
+          if (listening) { stopListening(); return; }
+          if (!processing) startListening();
+        }}
         disabled={processing}
-        title={listening ? 'Stop & run' : 'Voice command'}
+        title={listening ? 'Stop & run' : speaking ? 'Stop Jarvis' : 'Voice command'}
         style={{
           position: 'fixed',
           bottom: isMobile ? '84px' : '28px',
@@ -67,39 +72,44 @@ export default function VoiceCommandButton({ voice, tasks, isMobile }) {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          background: listening ? '#EF4444' : VISUAL_THEME.accent,
+          background: listening ? '#EF4444' : speaking ? '#8B5CF6' : VISUAL_THEME.accent,
           boxShadow: listening
             ? '0 0 0 8px rgba(239,68,68,0.18), 0 10px 30px rgba(239,68,68,0.35)'
-            : '0 10px 30px rgba(99,102,241,0.4)',
+            : speaking
+              ? '0 0 0 8px rgba(139,92,246,0.18), 0 10px 30px rgba(139,92,246,0.35)'
+              : '0 10px 30px rgba(99,102,241,0.4)',
           transition: 'background 0.2s, box-shadow 0.2s',
-          animation: listening ? 'voicePulse 1.3s ease-in-out infinite' : 'none',
+          animation: listening ? 'voicePulse 1.3s ease-in-out infinite' :
+                     speaking ? 'voicePulse 2s ease-in-out infinite' : 'none',
         }}
       >
-        {processing ? '⏳' : listening ? '⏺️' : '🎙️'}
+        {processing ? '⏳' : listening ? '⏺️' : speaking ? '🔊' : '🎙️'}
       </button>
 
-      {/* Live transcript pill while listening / processing */}
-      {(listening || processing) && (
+      {/* Live transcript pill while listening / processing / speaking */}
+      {(listening || processing || speaking) && (
         <div
           style={{
             position: 'fixed',
             bottom: isMobile ? '150px' : '98px',
             right: isMobile ? '18px' : '28px',
             maxWidth: isMobile ? 'calc(100vw - 36px)' : '360px',
-            background: '#1E293B',
+            background: speaking ? '#1E1145' : '#1E293B',
             color: '#FFFFFF',
             padding: '12px 16px',
             borderRadius: '14px',
             fontSize: '13px',
             lineHeight: 1.5,
             zIndex: 99990,
-            boxShadow: '0 10px 30px rgba(0,0,0,0.2)',
+            boxShadow: speaking
+              ? '0 10px 30px rgba(139,92,246,0.3)'
+              : '0 10px 30px rgba(0,0,0,0.2)',
           }}
         >
           <div style={{ fontSize: '11px', opacity: 0.7, marginBottom: '2px', fontWeight: 600 }}>
-            {listening ? '🔴 Listening…' : status === 'executing' ? '⚙️ Executing…' : '🧠 Processing…'}
+            {listening ? '🔴 Listening…' : status === 'executing' ? '⚙️ Executing…' : speaking ? '🤖 Jarvis…' : '🧠 Processing…'}
           </div>
-          {transcript || <span style={{ opacity: 0.5 }}>Start speaking…</span>}
+          {speaking ? (jarvisText || 'Speaking…') : (transcript || <span style={{ opacity: 0.5 }}>Start speaking…</span>)}
         </div>
       )}
 

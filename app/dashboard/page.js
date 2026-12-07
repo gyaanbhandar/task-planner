@@ -15,6 +15,7 @@ import { formatLimit } from '../../config/plans.config';
 import { useTasks } from '../../hooks/useTasks';
 import { useVoiceCommand } from '../../hooks/useVoiceCommand';
 import VoiceCommandButton from '../../components/VoiceCommandButton';
+import JarvisPanel from '../../components/JarvisPanel';
 
 import ViewDashboard from '../../components/ViewDashboard';
 import ViewToday from '../../components/ViewToday';
@@ -386,6 +387,7 @@ export default function AnuTaskOS() {
     if (currentView === 'calendar') return "Calendar View";
     if (currentView === 'all_tasks') return "All Tasks";
     if (currentView === 'ai_planner') return "AI Planner";
+    if (currentView === 'jarvis') return "Jarvis Assistant";
     if (currentView === 'recurring') return "Recurring Tasks";
     if (currentView === 'manage_categories') return "Manage Categories";
     if (currentView === 'trash') return "Trash Bin";
@@ -786,7 +788,7 @@ export default function AnuTaskOS() {
               <div style={{ background: '#FFFFFF', borderRadius: '16px', border: `1px solid ${VISUAL_THEME.border}`, padding: '32px', textAlign: 'center' }}>
                 <div style={{ fontSize: '40px', marginBottom: '16px' }}>🧠</div>
                 <h3 style={{ fontSize: '18px', fontWeight: 700, marginBottom: '4px' }}>AI Schedule Engine</h3>
-                <p style={{ fontSize: '13px', color: VISUAL_THEME.textSec, margin: '0 0 8px 0' }}>Claude AI se aaj ka smart schedule banwao</p>
+                <p style={{ fontSize: '13px', color: VISUAL_THEME.textSec, margin: '0 0 8px 0' }}>AI se aaj ka smart schedule banwao</p>
                 
                 {/* Usage Counter */}
                 <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', padding: '6px 16px', background: '#F1F5F9', borderRadius: '20px', fontSize: '12px', fontWeight: 600, color: '#64748B', marginBottom: '16px' }}>
@@ -828,6 +830,13 @@ export default function AnuTaskOS() {
                   <p style={{ margin: 0 }}>• Monthly prompt limits: Trial = 10, Starter = 15, Pro = 75 prompts.</p>
                 </div>
               </div>
+            </div>
+          )}
+
+          {/* JARVIS ASSISTANT VIEW */}
+          {currentView === 'jarvis' && (
+            <div style={{ height: 'calc(100vh - 80px)', borderRadius: '16px', overflow: 'hidden', border: `1px solid rgba(99,102,241,0.2)` }}>
+              <JarvisPanel voice={voice} isMobile={isMobile} tasks={tasks} />
             </div>
           )}
         </div>

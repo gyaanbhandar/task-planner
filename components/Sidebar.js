@@ -50,6 +50,7 @@ export default function Sidebar({
           { id: 'calendar', label: 'Calendar View', icon: '🗓️' },
           { id: 'all_tasks', label: 'All Tasks', icon: '📋' },
           { id: 'ai_planner', label: 'AI Planner', icon: '🧠' },
+          { id: 'jarvis', label: 'Jarvis Assistant', icon: '🤖' },
           { id: 'recurring', label: 'Recurring Tasks', icon: '🔄' }
         ].map(v => {
           const isSelected = currentView === v.id && !activeCategory && !activeClient;
